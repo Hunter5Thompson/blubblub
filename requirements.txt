@@ -1,0 +1,53 @@
+# =============================================================================
+# STROMZÄHLER OCR - REQUIREMENTS
+# =============================================================================
+
+# Core Dependencies
+# -----------------
+requests>=2.31.0                    # HTTP-Client für VLM API-Calls
+pydantic>=2.5.0                     # Datenvalidierung und Modelle
+pillow>=10.0.0                      # Bildverarbeitung und -optimierung
+numpy>=1.24.0                       # Numerische Operationen für OpenCV
+
+# Computer Vision & OCR
+# ----------------------
+opencv-python-headless>=4.8.0       # Bildverarbeitung ohne GUI-Dependencies
+easyocr>=1.7.0                      # Hauptengine für Text-Erkennung
+pyzbar>=0.1.9                       # Barcode/QR-Code-Dekodierung
+
+# GUI Framework
+# -------------
+# tkinter ist Teil der Python-Standardbibliothek, keine Installation nötig
+
+# Optional: Performance Optimierungen
+# -----------------------------------
+torch>=2.0.0                      # PyTorch für EasyOCR GPU-Beschleunigung (optional)
+torchvision>=0.15.0               # Computer Vision für PyTorch (optional)
+
+# Development & Debugging
+# -----------------------
+# pytest>=7.4.0                     # Unit-Tests (Development)
+# black>=23.0.0                     # Code-Formatierung (Development)  
+# flake8>=6.0.0                     # Linting (Development)
+
+# System-spezifische Abhängigkeiten
+# ----------------------------------
+# Für Windows zusätzlich empfohlen:
+# python-magic-bin>=0.4.14          # Dateityp-Erkennung (Windows)
+
+# Für Linux zusätzlich empfohlen:  
+python-magic>=0.4.27              # Dateityp-Erkennung (Linux)
+libzbar0                           # System-Level Barcode-Bibliothek (apt install)
+
+# =============================================================================
+# INSTALLATION
+# =============================================================================
+# Standard-Installation:
+# pip install -r requirements.txt
+#
+# Mit GPU-Unterstützung für bessere Performance:
+# pip install -r requirements.txt torch torchvision --index-url https://download.pytorch.org/whl/cu118
+#
+# Minimale Installation (nur VLM-Modus):
+# pip install requests pydantic pillow numpy opencv-python-headless pyzbar
+# =============================================================================
