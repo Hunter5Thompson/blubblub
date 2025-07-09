@@ -1,53 +1,39 @@
-# =============================================================================
-# STROMZÄHLER OCR - REQUIREMENTS
-# =============================================================================
+# === CORE FRAMEWORK ===
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+jinja2==3.1.2
 
-# Core Dependencies
-# -----------------
-requests>=2.31.0                    # HTTP-Client für VLM API-Calls
-pydantic>=2.5.0                     # Datenvalidierung und Modelle
-pillow>=10.0.0                      # Bildverarbeitung und -optimierung
-numpy>=1.24.0                       # Numerische Operationen für OpenCV
+# === HTTP & NETWORKING ===
+requests==2.31.0
+httpx==0.25.2
+aiohttp==3.9.1
+urllib3==2.1.0
 
-# Computer Vision & OCR
-# ----------------------
-opencv-python-headless>=4.8.0       # Bildverarbeitung ohne GUI-Dependencies
-easyocr>=1.7.0                      # Hauptengine für Text-Erkennung
-pyzbar>=0.1.9                       # Barcode/QR-Code-Dekodierung
+# === FILE HANDLING ===
+python-multipart==0.0.6
+aiofiles==23.2.0
 
-# GUI Framework
-# -------------
-# tkinter ist Teil der Python-Standardbibliothek, keine Installation nötig
+# === DATA VALIDATION ===
+pydantic==2.5.0
+pydantic-settings==2.1.0
 
-# Optional: Performance Optimierungen
-# -----------------------------------
-torch>=2.0.0                      # PyTorch für EasyOCR GPU-Beschleunigung (optional)
-torchvision>=0.15.0               # Computer Vision für PyTorch (optional)
+# === IMAGE PROCESSING ===
+Pillow==10.1.0
+opencv-python-headless==4.8.1.78
+numpy==1.24.3
+imageio==2.33.1
 
-# Development & Debugging
-# -----------------------
-# pytest>=7.4.0                     # Unit-Tests (Development)
-# black>=23.0.0                     # Code-Formatierung (Development)  
-# flake8>=6.0.0                     # Linting (Development)
+# === OCR ENGINES ===
+#easyocr==1.7.0
+#pytesseract==0.3.10
 
-# System-spezifische Abhängigkeiten
-# ----------------------------------
-# Für Windows zusätzlich empfohlen:
-# python-magic-bin>=0.4.14          # Dateityp-Erkennung (Windows)
+# === BARCODE PROCESSING ===
+pyzbar==0.1.9
+python-barcode==0.15.1
 
-# Für Linux zusätzlich empfohlen:  
-python-magic>=0.4.27              # Dateityp-Erkennung (Linux)
-libzbar0                           # System-Level Barcode-Bibliothek (apt install)
+# === ASYNC PROCESSING ===
+asyncio-throttle==1.0.2
 
-# =============================================================================
-# INSTALLATION
-# =============================================================================
-# Standard-Installation:
-# pip install -r requirements.txt
-#
-# Mit GPU-Unterstützung für bessere Performance:
-# pip install -r requirements.txt torch torchvision --index-url https://download.pytorch.org/whl/cu118
-#
-# Minimale Installation (nur VLM-Modus):
-# pip install requests pydantic pillow numpy opencv-python-headless pyzbar
-# =============================================================================
+# === LOGGING & MONITORING ===
+python-json-logger==2.0.7
+structlog==23.2.0

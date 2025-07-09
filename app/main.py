@@ -222,7 +222,7 @@ def validate_uploaded_file(file: UploadFile) -> FileValidationResult:
     # Dateigröße wird später geprüft nach dem Lesen
     return FileValidationResult.create_valid(file.filename, 0, file.content_type)
 
-async def process_ocr_job(job_id: str, file_content: bytes, filename: str):
+async def process_ocr_job(job_id: str, file_content: bytes, filename: str, debug: bool = False):
     """Verarbeitet OCR-Job im Hintergrund"""
     async with job_semaphore:
         start_time = time.time()
@@ -244,7 +244,8 @@ async def process_ocr_job(job_id: str, file_content: bytes, filename: str):
                 # OCR-Analyse ausführen
                 ergebnis = await asyncio.to_thread(
                     ocr_engine.analysiere_stromzaehler,
-                    tmp_path
+                    tmp_path,
+                    debug=debug
                 )
                 
                 verarbeitungszeit = time.time() - start_time
@@ -310,6 +311,7 @@ async def api_docs():
 async def upload_image(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    debug: bool = False,
     user=Depends(get_current_user)
 ):
     """Upload eines Bildes für OCR-Analyse"""
@@ -337,7 +339,7 @@ async def upload_image(
     )
     
     # Background-Task starten
-    background_tasks.add_task(process_ocr_job, job_id, file_content, file.filename)
+    background_tasks.add_task(process_ocr_job, job_id, file_content, file.filename, debug)
     
     logger.info(f"📤 Neuer OCR-Job erstellt: {job_id} ({file.filename})")
     

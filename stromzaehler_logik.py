@@ -20,6 +20,9 @@ import logging
 from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 import time
+from datetime import datetime
+
+timestamp = datetime.now().timestamp()
 
 # Fallback für EasyOCR (wird nur geladen wenn verfügbar)
 try:
@@ -107,34 +110,76 @@ class BildOptimizer:
             return []
 
     @staticmethod
-    def erkenne_display_region(image: np.ndarray) -> Optional[np.ndarray]:
-        """Erkennt automatisch die Display-Region für bessere OCR"""
+    def erkenne_display_region(image: np.ndarray, original_for_debug: Optional[np.ndarray] = None) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+        """
+        Erkennt automatisch die Display-Region mit verbesserter Robustheit und Debug-Visualisierung.
+        Gibt zurück: (Region als Bild, Debug-Bild mit eingezeichneten Rechtecken)
+        """
+        debug_image = None
+        if original_for_debug is not None:
+            # Stelle sicher, dass das Debug-Bild immer ein 3-Kanal-Bild für farbige Zeichnungen ist.
+            if len(original_for_debug.shape) == 2: # Grayscale image
+                debug_image = cv2.cvtColor(original_for_debug, cv2.COLOR_GRAY2BGR)
+            else: # Already a color image
+                debug_image = original_for_debug.copy()
+
         try:
-            # Finde Konturen für rechteckige Bereiche
-            edges = cv2.Canny(image, 50, 150)
-            contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            # Vorverarbeitung für bessere Kantenerkennung
+            blurred = cv2.GaussianBlur(image, (5, 5), 0)
+            edges = cv2.Canny(blurred, 50, 150)
             
-            # Sortiere nach Fläche
-            contours = sorted(contours, key=cv2.contourArea, reverse=True)
+            # Dilatation und Erosion, um gebrochene Kanten zu schließen
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5,5))
+            dilated = cv2.dilate(edges, kernel, iterations=1)
+            eroded = cv2.erode(dilated, kernel, iterations=1)
+
+            contours, _ = cv2.findContours(eroded, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             
-            for contour in contours[:5]:  # Top 5 größte Konturen
-                # Approximiere zu Rechteck
+            if not contours:
+                 logger.debug("Keine Konturen nach der Kantenerkennung gefunden.")
+                 return None, debug_image
+
+            contours = sorted(contours, key=cv2.contourArea, reverse=True)[:10] # Top 10 Kandidaten
+            
+            if debug_image is not None:
+                # Alle Top-Kandidaten in Blau zeichnen
+                cv2.drawContours(debug_image, contours, -1, (255, 0, 0), 1) 
+
+            for i, contour in enumerate(contours):
                 epsilon = 0.02 * cv2.arcLength(contour, True)
                 approx = cv2.approxPolyDP(contour, epsilon, True)
                 
-                if len(approx) == 4:  # Rechteck gefunden
-                    # Extrahiere Region
-                    x, y, w, h = cv2.boundingRect(approx)
+                x, y, w, h = cv2.boundingRect(contour)
+
+                # Zeichne das Bounding-Rechteck für jeden Kandidaten in Gelb
+                if debug_image is not None:
+                    cv2.putText(debug_image, str(i), (x, y-5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+                    cv2.rectangle(debug_image, (x, y), (x + w, y + h), (0, 255, 255), 1)
+
+                # Prüfe, ob die Kontur ein Viereck ist
+                if len(approx) == 4:
+                    aspect_ratio = w / float(h)
                     
-                    # Prüfe Größenverhältnis (typisch für Displays)
-                    aspect_ratio = w / h
-                    if 1.5 <= aspect_ratio <= 4.0 and w > 100 and h > 30:
-                        return image[y:y+h, x:x+w]
+                    # Flexiblere Bedingungen für ein Display
+                    if 2.0 <= aspect_ratio <= 8.0 and w > image.shape[1] * 0.2 and h > image.shape[0] * 0.05:
                         
+                        if debug_image is not None:
+                            # Gefunden! Zeichne es in Grün
+                            cv2.rectangle(debug_image, (x, y), (x + w, y + h), (0, 255, 0), 2)
+                            cv2.putText(debug_image, f"Display? AR: {aspect_ratio:.2f}", (x, y - 10), 
+                                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                        
+                        # Gib die gefundene Region und das finale Debug-Bild zurück
+                        return image[y:y+h, x:x+w], debug_image
+            
+            logger.debug("Keine passende Display-Kontur gefunden, die alle Kriterien erfüllt.")
+
         except Exception as e:
-            logger.debug(f"Display-Region-Erkennung fehlgeschlagen: {e}")
+            logger.error(f"Fehler bei der Display-Region-Erkennung: {e}", exc_info=True)
         
-        return None
+        # Wenn nichts gefunden wurde, gib das Debug-Bild mit allen gezeichneten Kandidaten zurück
+        return None, debug_image
+
 
 # =============================================================================
 # ROBUSTE BARCODE-ERKENNUNG
@@ -233,11 +278,11 @@ class HybridOCR:
             self._easyocr_reader = easyocr.Reader(self.config.easyocr_languages)
         return self._easyocr_reader
     
-    def extrahiere_text_hybrid(self, image_path: Union[str, Path]) -> Dict[str, Any]:
+    def extrahiere_text_hybrid(self, image_path: Union[str, Path], debug_dir: Optional[Path] = None) -> Dict[str, Any]:
         """Kombiniert EasyOCR und Bildoptimierung für beste Ergebnisse"""
         if EASYOCR_AVAILABLE:
             easyocr_results = self._easyocr_extraktion(image_path)
-            display_results = self._display_fokussierte_extraktion(image_path)
+            display_results = self._display_fokussierte_extraktion(image_path, debug_dir=debug_dir)
             # Kombiniere Ergebnisse intelligent
             return self._kombiniere_ocr_ergebnisse(easyocr_results, display_results)
         else:
@@ -276,27 +321,33 @@ class HybridOCR:
             logger.error(f"EasyOCR Extraktion fehlgeschlagen: {e}")
             return {}
     
-    def _display_fokussierte_extraktion(self, image_path: Union[str, Path]) -> Dict[str, Any]:
-        """Fokussierte Extraktion aus Display-Region"""
+    def _display_fokussierte_extraktion(self, image_path: Union[str, Path], debug_dir: Optional[Path] = None) -> Dict[str, Any]:
+        """Fokussierte Extraktion aus Display-Region, jetzt mit Debug-Möglichkeit"""
         try:
-            original = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-            display_region = BildOptimizer.erkenne_display_region(original)
+            # Lade das Bild hier einmal für beide Zwecke
+            original_gray = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+            if original_gray is None: return {}
             
+            # Rufe die geänderte Funktion auf
+            display_region, debug_image = BildOptimizer.erkenne_display_region(original_gray, original_for_debug=original_gray)
+            
+            # Debug-Bild speichern
+            if debug_dir and debug_image is not None:
+                cv2.imwrite(str(debug_dir / "01_display_detection.png"), debug_image)
+
             if display_region is not None and self.easyocr_reader:
-                # Speichere temporär für EasyOCR
-                temp_path = Path(image_path).parent / "temp_display.png"
-                cv2.imwrite(str(temp_path), display_region)
-                
-                try:
-                    results = self.easyocr_reader.readtext(str(temp_path))
+                # Speichere auch die erkannte Region selbst für die Analyse
+                if debug_dir:
+                    cv2.imwrite(str(debug_dir / "02_display_cropped.png"), display_region)
+
+                is_success, buffer = cv2.imencode(".png", display_region)
+                if is_success:
+                    results = self.easyocr_reader.readtext(buffer.tobytes())
                     display_texts = [text for _, text, conf in results if conf > 0.5]
-                    
                     return {
                         'display_zaehlerstand': self._extrahiere_zaehlerstand(display_texts),
                         'display_raw': ' '.join(display_texts)
                     }
-                finally:
-                    temp_path.unlink(missing_ok=True)
                     
         except Exception as e:
             logger.debug(f"Display-fokussierte Extraktion fehlgeschlagen: {e}")
@@ -321,11 +372,11 @@ class HybridOCR:
         """Erweiterte Zählerstand-Extraktion"""
         patterns = [
             r'(\d{1,6}[\.,]\d{1,3})\s*kWh',  # Mit kWh
-            r'(\d{4,8}[\.,]\d{1,3})',       # 4-8 Stellen mit Dezimal
-            r'(\d{6,8})',                   # 6-8 stellige Ganzzahl
+            r'(\d{4,8}[\.,]\d{1,3})',      # 4-8 Stellen mit Dezimal
+            r'(\d{6,8})',                  # 6-8 stellige Ganzzahl
         ]
         
-        all_text = ' '.join(texts)
+        all_text = ' '.join(texts).replace(' ', '')
         
         for pattern in patterns:
             matches = re.findall(pattern, all_text)
@@ -346,7 +397,7 @@ class HybridOCR:
     def _extrahiere_zaehlernummer(self, texts: List[str]) -> Optional[str]:
         """Erweiterte Zählernummer-Extraktion"""
         patterns = [
-            r'(\d{10,16})',  # 10-16 stellige Nummer
+            r'(\d{10,16})',      # 10-16 stellige Nummer
             r'([A-Z0-9]{8,20})',  # Alphanumerisch 8-20 Zeichen
         ]
         
@@ -402,7 +453,7 @@ class Stromzaehler(BaseModel):
     zaehlerstand: Optional[float] = Field(None, description="Aktueller Zählerstand in kWh", ge=0)
     zaehlernummer: Optional[str] = Field(None, description="Eindeutige Zählernummer/Seriennummer")
     barcode_inhalt: Optional[str] = Field(None, description="Inhalt des erkannten Barcodes")
-    eichdatum: Optional[str] = Field(None, description="Eichdatum im Format YYYY oder DD.MM.YYYY")
+    eichdatum: Optional[str] = Field(None, description="Eichdatum im Format YY oder DD.MM.YYYY")
     einheit: Optional[str] = Field("kWh", description="Einheit des Zählerstands")
     zusaetzliche_werte: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Weitere erkannte Werte")
     vertrauen: Optional[float] = Field(None, description="Vertrauenswert der Extraktion (0.0-1.0)", ge=0.0, le=1.0)
@@ -467,10 +518,18 @@ class RobusterStromzaehlerOCR:
         
         logger.info("Robuster StromzählerOCR initialisiert")
     
-    def analysiere_stromzaehler(self, image_path: Union[str, Path]) -> OCRErgebnis:
+    def analysiere_stromzaehler(self, image_path: Union[str, Path], debug: bool = False) -> OCRErgebnis:
         """Hauptmethode für robuste Stromzähler-Analyse"""
         start_time = datetime.now()
         image_path = Path(image_path)
+        
+        debug_dir = None
+        if debug:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            debug_dir = Path(f"debug_{image_path.stem}_{timestamp}")
+            debug_dir.mkdir(exist_ok=True)
+            logger.info(f"🐞 Debug-Modus aktiv. Bilder werden in '{debug_dir}' gespeichert.")
+            
         
         try:
             logger.info(f"Starte Analyse von {image_path.name}")
@@ -480,8 +539,12 @@ class RobusterStromzaehlerOCR:
                 # Barcode-Erkennung
                 barcode_future = executor.submit(self.barcode_reader.lese_barcode_robust, image_path)
                 
-                # Hybrid OCR
-                ocr_future = executor.submit(self.hybrid_ocr.extrahiere_text_hybrid, image_path)
+                # Hybrid OCR mit Debug-Info
+                ocr_future = executor.submit(
+                    self.hybrid_ocr.extrahiere_text_hybrid, 
+                    image_path, 
+                    debug_dir=debug_dir
+                )
                 
                 # Bildinfo
                 bildinfo_future = executor.submit(self._sammle_bildinfo, image_path)
@@ -497,7 +560,7 @@ class RobusterStromzaehlerOCR:
                     logger.warning(f"Barcode-Erkennung fehlgeschlagen: {e}")
                 
                 try:
-                    ocr_data = ocr_future.result(timeout=10)
+                    ocr_data = ocr_future.result(timeout=20) # Timeout leicht erhöht für Debugging
                 except Exception as e:
                     logger.warning(f"Hybrid OCR fehlgeschlagen: {e}")
                 
@@ -548,10 +611,10 @@ class RobusterStromzaehlerOCR:
             return self._fallback_ergebnis(image_path, start_time, str(e))
     
     def _kombiniere_erkennungsergebnisse(self, ocr_data: Dict, barcode_data: Optional[str]) -> Dict[str, Any]:
-        """Kombiniert OCR und Barcode-Ergebnisse intelligent"""
+        """Kombiniert OCR und Barcode-Ergebnisse intelligent, wobei der Barcode Priorität hat."""
         result = {}
         
-        # OCR-Daten übernehmen
+        # OCR-Daten als Basis übernehmen
         result.update({
             'hersteller': ocr_data.get('hersteller'),
             'modell': ocr_data.get('modell'),
@@ -559,12 +622,10 @@ class RobusterStromzaehlerOCR:
             'zaehlernummer': ocr_data.get('zaehlernummer'),
         })
         
-        # Barcode als Fallback für fehlende Daten nutzen
+        # Barcode-Daten haben IMMER Priorität für die Zählernummer, falls vorhanden.
+        # Sie überschreiben einen möglicherweise falschen OCR-Wert.
         if barcode_data:
-            if not result.get('zaehlernummer'):
-                result['zaehlernummer'] = barcode_data
-            if not result.get('modell'):
-                result['modell'] = barcode_data
+            result['zaehlernummer'] = barcode_data
         
         return {k: v for k, v in result.items() if v is not None}
     
@@ -583,7 +644,6 @@ class RobusterStromzaehlerOCR:
             prompt = self._erstelle_vlm_prompt(bekannte_daten)
             
             payload = {
-                #"model": "mistral-small3.2:24b-instruct-2506-q8_0",
                 "model":"gemma3:4b-it-q8_0",
                 "messages": [{"role": "user", "content": [
                     {"type": "text", "text": prompt},
@@ -602,8 +662,10 @@ class RobusterStromzaehlerOCR:
             if response.status_code == 200:
                 data = response.json()
                 raw_response = data["choices"][0]["message"]["content"]
-                json_str = raw_response[raw_response.find('{'):raw_response.rfind('}') + 1]
-                return json.loads(json_str)
+                json_str_match = re.search(r'\{.*\}', raw_response, re.DOTALL)
+                if json_str_match:
+                    return json.loads(json_str_match.group())
+                return {}
                 
         except Exception as e:
             logger.error(f"VLM-Validierung fehlgeschlagen: {e}")
@@ -611,35 +673,53 @@ class RobusterStromzaehlerOCR:
         return {}
     
     def _erstelle_vlm_prompt(self, bekannte_daten: Dict) -> str:
-        """Erstellt kontextspezifischen VLM-Prompt"""
-        fehlende_felder = []
+        """Erstellt einen hochspezifischen VLM-Prompt für präzise Ergebnisse."""
+        
+        # Dynamisch die fehlenden Felder ermitteln
+        fehlende_felder_liste = []
         if not bekannte_daten.get('zaehlerstand'):
-            fehlende_felder.append("Zählerstand (größte Zahl auf dem Display)")
+            fehlende_felder_liste.append("- Zählerstand")
         if not bekannte_daten.get('zaehlernummer'):
-            fehlende_felder.append("Zählernummer (längste Zahlenfolge)")
+            fehlende_felder_liste.append("- Zählernummer")
         if not bekannte_daten.get('hersteller'):
-            fehlende_felder.append("Hersteller")
+            fehlende_felder_liste.append("- Hersteller")
         
-        bekannte_info = ", ".join([f"{k}: {v}" for k, v in bekannte_daten.items() if v])
-        
+        # Formatieren der bekannten und fehlenden Informationen
+        fehlende_info = "\n".join(fehlende_felder_liste) if fehlende_felder_liste else "Keine, bitte alle Werte überprüfen."
+        bekannte_info = json.dumps(bekannte_daten, indent=2) if bekannte_daten else "Keine."
+
         return f"""
-Analysiere diesen Stromzähler und extrahiere die folgenden FEHLENDEN Informationen: {', '.join(fehlende_felder)}
+Du bist ein Experte für die Analyse von Stromzähler-Fotos. Deine Aufgabe ist es, die Daten von diesem Bild präzise zu extrahieren.
 
-Bereits bekannte Daten: {bekannte_info or 'Keine'}
+**Analyse-Schritte:**
 
-WICHTIG: Fokussiere auf das Display für den Zählerstand. Die größte Zahl ist meist der aktuelle Verbrauch.
+1.  **Identifiziere die Regionen:** Finde das Haupt-Display (Rollenzählwerk), das Typenschild (Hersteller, Modell) und die aufgedruckte Zählernummer.
+2.  **Extrahiere die Texte:** Lies die Texte aus jeder Region sorgfältig ab.
+3.  **Validiere die Daten:**
+    * **Zählerstand:** Dies ist die große Zahl im Rollenzählwerk, oft mit einer Nachkommastelle (z.B. 45637,6). Ignoriere alle anderen Zahlen wie Jahreszahlen oder Spannungsangaben.
+    * **Zählernummer:** Dies ist eine eindeutige, oft 7- bis 14-stellige Nummer. Sie steht häufig nach "No.", "Nr." oder "Eigentum von...". Verwechsle sie NICHT mit der Jahreszahl (z.B. '1973'), der Form-Nummer (z.B. 'YL 16') oder anderen technischen Daten.
+    * **Hersteller:** Dies ist ein Firmenname, oft als Logo dargestellt (z.B. "Landis & Gyr", "AEG", "Siemens").
 
-Antworte NUR mit einem validen JSON-Objekt:
+**Bereits bekannte Informationen (bitte validieren und ergänzen):**
+```
+{bekannte_info}
+```
+
+**Informationen, die primär extrahiert werden sollen:**
+{fehlende_info}
+
+**Antwortformat:**
+Gib deine Antwort NUR als valides JSON-Objekt in einem Code-Block aus. Verwende `null`, wenn ein Wert definitiv nicht erkennbar ist.
+
+```json
 {{
-    "hersteller": "...",
-    "modell": "...", 
-    "zaehlerstand": 123.45,
-    "zaehlernummer": "...",
-    "raw_text": "...",
-    "vertrauen": 0.85
+  "hersteller": "...",
+  "modell": "...",
+  "zaehlerstand": null,
+  "zaehlernummer": "...",
+  "vertrauen": null
 }}
-
-Verwende null für nicht erkennbare Werte.
+```
 """
     
     def _kombiniere_mit_vlm(self, ocr_daten: Dict, vlm_daten: Dict) -> Dict:
