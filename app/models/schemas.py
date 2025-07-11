@@ -1,3 +1,5 @@
+#schemas.py
+
 """
 Pydantic Models für Stromzähler OCR Server
 Definiert alle Request/Response Schemas
