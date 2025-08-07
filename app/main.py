@@ -91,7 +91,8 @@ async def lifespan(app: FastAPI):
             easyocr_languages=ocr_config_data.easyocr_languages,
             easyocr_confidence_threshold=ocr_config_data.easyocr_confidence_threshold,
             barcode_timeout=ocr_config_data.barcode_timeout,
-            barcode_preprocessing_steps=ocr_config_data.barcode_preprocessing_steps
+            barcode_preprocessing_steps=ocr_config_data.barcode_preprocessing_steps,
+            easyocr_gpu=ocr_config_data.easyocr_gpu
         )
         
         ocr_engine = RobusterStromzaehlerOCR(

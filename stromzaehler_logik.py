@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 # VERBESSERUNG: Singleton Pattern für den EasyOCR Reader, um Speicher zu sparen
 _EASYOCR_READER = None
 
-def get_easyocr_reader(languages: List[str]) -> Optional['easyocr.Reader']:
+def get_easyocr_reader(languages: List[str], gpu: bool) -> Optional['easyocr.Reader']:
     """
     Initialisiert den EasyOCR Reader als Singleton oder gibt die existierende Instanz zurück.
     """
@@ -48,8 +48,8 @@ def get_easyocr_reader(languages: List[str]) -> Optional['easyocr.Reader']:
     if not EASYOCR_AVAILABLE:
         return None
     if _EASYOCR_READER is None:
-        logger.info("Initialisiere EasyOCR Reader (dies geschieht nur einmal)...")
-        _EASYOCR_READER = easyocr.Reader(languages, gpu=True) # Versuche GPU zu nutzen
+        logger.info(f"Initialisiere EasyOCR Reader (GPU: {gpu})...")
+        _EASYOCR_READER = easyocr.Reader(languages, gpu=gpu)
     return _EASYOCR_READER
 
 @dataclass
@@ -69,6 +69,7 @@ class OCRConfig:
     # EasyOCR Konfiguration
     easyocr_languages: List[str] = ('de', 'en')
     easyocr_confidence_threshold: float = 0.3
+    easyocr_gpu: bool = False
     
     # VLM Konfiguration
     vlm_model_name: str = "gemma3:27b-it-q8_0" # VERBESSERUNG: Konfigurierbares, großes Modell
@@ -251,7 +252,10 @@ class HybridOCR:
     
     def __init__(self, config: OCRConfig):
         self.config = config
-        self._easyocr_reader = get_easyocr_reader(config.easyocr_languages)
+        self._easyocr_reader = get_easyocr_reader(
+            config.easyocr_languages,
+            config.easyocr_gpu
+        )
     
     def extrahiere_text_hybrid(self, image_path: Union[str, Path], debug_dir: Optional[Path] = None) -> Dict[str, Any]:
         """Kombiniert EasyOCR und Bildoptimierung für beste Ergebnisse"""
