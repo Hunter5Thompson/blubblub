@@ -20,12 +20,14 @@ pydantic-settings==2.1.0
 # === IMAGE PROCESSING ===
 Pillow==10.1.0
 opencv-python-headless==4.8.1.78
-numpy==1.24.3
+numpy<2
 imageio==2.33.1
 
 # === OCR ENGINES ===
-#easyocr==1.7.0
+easyocr==1.7.0
 #pytesseract==0.3.10
+torch --index-url https://download.pytorch.org/whl/cpu
+torchvision --index-url https://download.pytorch.org/whl/cpu
 
 # === BARCODE PROCESSING ===
 pyzbar==0.1.9
